@@ -1,0 +1,107 @@
+services:
+  # Required in .env before running in production (Hostinger VPS + Supabase):
+  # DOMAIN=app.yourdomain.com
+  # APP_URL=https://app.yourdomain.com
+  # ALLOWED_ORIGINS=https://app.yourdomain.com
+  # DATABASE_URL=postgresql://postgres.<ref>:<password>@aws-0-eu-central-1.pooler.supabase.com:6543/postgres
+  # SUPABASE_URL=https://<ref>.supabase.co
+  # SUPABASE_SERVICE_ROLE_KEY=<service_role_or_secret_key>
+  # SESSION_SECRET (>= 32 chars), DATA_ENCRYPTION_KEY (>= 32 chars), OWNER_PASSWORD (>= 12 chars)
+  caddy:
+    image: caddy:2-alpine
+    container_name: orderflow-caddy
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: orderflow-api
+    restart: unless-stopped
+    expose:
+      - "3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATA_DIR: /app/data
+      DB_FILE: /app/data/omniarab.db
+      DB_PATH: /app/data/omniarab.db
+      DATABASE_URL: ${DATABASE_URL:-}
+      DATABASE_SSL: ${DATABASE_SSL:-}
+      PG_POOL_MAX: ${PG_POOL_MAX:-10}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-product-images}
+      SUPABASE_BACKUP_BUCKET: ${SUPABASE_BACKUP_BUCKET:-orderflow-backups}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://localhost}
+      APP_URL: ${APP_URL:-https://localhost}
+      FRONTEND_ROUTING: ${FRONTEND_ROUTING:-path}
+      SERVE_LEGACY_SPA: ${SERVE_LEGACY_SPA:-0}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      ALLOW_IFRAME: ${ALLOW_IFRAME:-0}
+      REQUIRE_EXPLICIT_SECRETS: ${REQUIRE_EXPLICIT_SECRETS:-1}
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    volumes:
+      - orderflow_data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        API_ORIGIN: http://api:3000
+        APP_URL: ${APP_URL:-https://localhost}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-${APP_URL:-https://localhost}}
+    container_name: orderflow-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    expose:
+      - "3001"
+    environment:
+      NODE_ENV: production
+      API_ORIGIN: http://api:3000
+      APP_URL: ${APP_URL:-https://localhost}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-${APP_URL:-https://localhost}}
+      ALLOW_IFRAME: ${ALLOW_IFRAME:-0}
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/login"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  orderflow_data:
+  caddy_data:
+  caddy_config:
